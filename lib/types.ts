@@ -1,0 +1,3 @@
+export type Profile = { id: string; username: string | null; role: 'member'|'admin'; status: 'pending'|'approved'|'rejected'|'suspended'; discord_id: string | null };
+export type Listing = { id: string; owner_id: string; owner_name: string; offering_item: string; offering_quantity: number; wanted_item: string; wanted_quantity: number; category: string; notes: string | null; status: string; created_at: string };
+export type Offer = { id: string; listing_id: string; proposer_id: string; proposer_name: string; offering_item: string; offering_quantity: number; wanted_item: string; wanted_quantity: number; message: string | null; status: string; parent_offer_id: string | null; created_at: string };

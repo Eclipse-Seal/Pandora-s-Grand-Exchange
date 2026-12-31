@@ -1,0 +1,33 @@
+'use server';
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+import { createClient } from '@/lib/supabase/server';
+async function member(){const s=await createClient();const {data:{user}}=await s.auth.getUser();if(!user)redirect('/login');const {data:p}=await s.from('profiles').select('*').eq('id',user.id).single();if(!p||p.status!=='approved')redirect('/account');return {s,user,p};}
+export async function redeemInvite(formData:FormData){const s=await createClient();const {data:{user}}=await s.auth.getUser();if(!user)redirect('/login');const code=String(formData.get('code')||'').trim();const username=String(formData.get('username')||'').trim();if(!code||username.length<2)redirect('/onboarding?error=details');const {error}=await s.rpc('redeem_invite_code',{p_code:code,p_username:username});if(error)redirect('/onboarding?error=invalid');revalidatePath('/');redirect('/account?submitted=1');}
+export async function createListing(formData:FormData){const {s,user}=await member();const payload={owner_id:user.id,offering_item:String(formData.get('offering_item')||'').trim(),offering_quantity:Number(formData.get('offering_quantity')),wanted_item:String(formData.get('wanted_item')||'').trim(),wanted_quantity:Number(formData.get('wanted_quantity')),category:String(formData.get('category')||'other'),notes:String(formData.get('notes')||'').trim()||null};if(!payload.offering_item||!payload.wanted_item||payload.offering_quantity<1||payload.wanted_quantity<1)redirect('/listings/new?error=invalid');const {error}=await s.from('listings').insert(payload);if(error)redirect('/listings/new?error=save');revalidatePath('/');redirect('/');}
+
+export async function takeDownListing(formData:FormData){
+  const {s,user}=await member();
+  const id=String(formData.get('listing_id')||'');
+  const {data,error}=await s.from('listings').update({status:'cancelled',updated_at:new Date().toISOString()}).eq('id',id).eq('owner_id',user.id).eq('status','open').select('id').maybeSingle();
+  if(error||!data)redirect('/my-listings?error=take-down');
+  revalidatePath('/');revalidatePath('/my-listings');redirect('/my-listings?removed=1');
+}
+export async function restoreListing(formData:FormData){
+  const {s,user}=await member();
+  const id=String(formData.get('listing_id')||'');
+  const {data,error}=await s.from('listings').update({status:'open',updated_at:new Date().toISOString()}).eq('id',id).eq('owner_id',user.id).eq('status','cancelled').select('id').maybeSingle();
+  if(error||!data)redirect('/my-listings?error=restore');
+  revalidatePath('/');revalidatePath('/my-listings');redirect('/my-listings?restored=1');
+}
+export async function makeOffer(formData:FormData){const {s,user}=await member();const listingId=String(formData.get('listing_id'));const {error}=await s.rpc('create_offer',{p_listing_id:listingId,p_offering_item:String(formData.get('offering_item')||'').trim(),p_offering_quantity:Number(formData.get('offering_quantity')),p_wanted_item:String(formData.get('wanted_item')||'').trim(),p_wanted_quantity:Number(formData.get('wanted_quantity')),p_message:String(formData.get('message')||'').trim()||null});if(error)redirect(`/listings/${listingId}?error=offer`);revalidatePath('/trades');redirect('/trades?sent=1');}
+export async function counterOffer(formData:FormData){const {s}=await member();const {error}=await s.rpc('create_counteroffer',{p_offer_id:String(formData.get('offer_id')),p_offering_item:String(formData.get('offering_item')||'').trim(),p_offering_quantity:Number(formData.get('offering_quantity')),p_wanted_item:String(formData.get('wanted_item')||'').trim(),p_wanted_quantity:Number(formData.get('wanted_quantity')),p_message:String(formData.get('message')||'').trim()||null});if(error)redirect('/trades?error=counter');revalidatePath('/trades');redirect('/trades?countered=1');}
+export async function respondOffer(formData:FormData){const {s}=await member();const id=String(formData.get('offer_id'));const action=String(formData.get('action'));const {error}=await s.rpc('respond_to_offer',{p_offer_id:id,p_action:action});if(error)redirect('/trades?error=respond');revalidatePath('/trades');revalidatePath('/');redirect('/trades');}
+export async function confirmTrade(formData:FormData){const {s}=await member();const {error}=await s.rpc('confirm_trade_completion',{p_offer_id:String(formData.get('offer_id'))});if(error)redirect('/trades?error=confirm');revalidatePath('/trades');redirect('/trades');}
+export async function approveMember(formData:FormData){const {s,p}=await member();if(p.role!=='admin')redirect('/account');const {error}=await s.rpc('admin_set_member_status',{p_user_id:String(formData.get('user_id')),p_status:'approved'});if(error)redirect('/admin?error=approve');revalidatePath('/admin');redirect('/admin');}
+export async function rejectMember(formData:FormData){const {s,p}=await member();if(p.role!=='admin')redirect('/account');const {error}=await s.rpc('admin_set_member_status',{p_user_id:String(formData.get('user_id')),p_status:'rejected'});if(error)redirect('/admin?error=reject');revalidatePath('/admin');redirect('/admin');}
+export async function toggleInvite(formData:FormData){const {s,p}=await member();if(p.role!=='admin')redirect('/account');const id=String(formData.get('invite_id'));const active=String(formData.get('active'))==='true';const {error}=await s.from('invite_codes').update({active:!active}).eq('id',id);if(error)redirect('/admin?error=invite');revalidatePath('/admin');redirect('/admin');}
+export async function adminRemoveListing(formData:FormData){const {s,p}=await member();if(p.role!=='admin')redirect('/account');const {error}=await s.rpc('admin_remove_listing',{p_listing_id:String(formData.get('listing_id'))});if(error)redirect('/admin?error=remove');revalidatePath('/admin');revalidatePath('/');redirect('/admin');}
+export async function createInvite(formData:FormData){const {s,p}=await member();if(p.role!=='admin')redirect('/account');const code=String(formData.get('code')||'').trim().toUpperCase();const max=Number(formData.get('max_uses')||1);const {error}=await s.from('invite_codes').insert({code,max_uses:max});if(error)redirect('/admin?error=invite');revalidatePath('/admin');redirect('/admin');}
+export async function markNotificationRead(formData:FormData){const {s,user}=await member();const id=String(formData.get('notification_id'));await s.from('notifications').update({read_at:new Date().toISOString()}).eq('id',id).eq('user_id',user.id);revalidatePath('/notifications');}
+export async function signOut(){const s=await createClient();await s.auth.signOut();redirect('/')}
